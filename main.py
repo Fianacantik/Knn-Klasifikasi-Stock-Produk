@@ -277,9 +277,63 @@ print(f"   {list(df_model.columns)}")
 print(f"   Shape: {df_model.shape}")
 
 # ------------------------------------------------------------
-# 3.2a One Hot Encoding: Jenis, Warna (nominal)
+# 3.1a Feature Engineering: Trend & Selisih Qty per SKU
+#     Grup SKU = (Jenis, Warna, Ukuran) → tren per produk
+#     - qty_lag1       : Qty penjualan bulan sebelumnya
+#     - qty_trend      : selisih Qty (sekarang - bulan lalu)
+#     - qty_trend_sign : arah tren (+1=naik, 0=sama, -1=turun)
+#     NaN (record pertama per SKU) → diisi 0
 # ------------------------------------------------------------
-OHE_COLS = ["Jenis", "Warna"]
+SKU_GROUP = ["Jenis", "Warna", "Ukuran"]
+
+# Urutkan berdasarkan SKU + waktu agar shift() benar
+df_model = (
+    df_model
+    .sort_values(SKU_GROUP + ["Tahun", "Bulan"])
+    .reset_index(drop=True)
+)
+
+# Qty bulan lalu per SKU (lag 1 periode)
+df_model["qty_lag1"] = (
+    df_model.groupby(SKU_GROUP)["Qty Terjual"]
+    .shift(1)
+    .fillna(0)
+    .astype(float)
+)
+
+# Delta penjualan: positif = naik, negatif = turun
+df_model["qty_trend"] = (df_model["Qty Terjual"] - df_model["qty_lag1"]).astype(float)
+
+# Arah tren sebagai kategori numerik
+df_model["qty_trend_sign"] = np.sign(df_model["qty_trend"]).astype(int)
+
+print(f"\n[3.1a] Feature Engineering — Trend & Selisih Qty:")
+print(f"   Grup SKU     : {SKU_GROUP}")
+print(f"   Fitur baru   : qty_lag1, qty_trend, qty_trend_sign")
+print(f"   NaN lag1     → diisi 0 (record pertama per SKU)")
+sign_dist = df_model["qty_trend_sign"].value_counts().sort_index()
+print(f"\n   Distribusi qty_trend_sign:")
+for s, n in sign_dist.items():
+    label = {1: "naik  ↑", 0: "sama  →", -1: "turun ↓"}.get(int(s), str(s))
+    print(f"   {int(s):+d} ({label}) : {n} data ({n/len(df_model)*100:.1f}%)")
+print(f"\n   Preview 5 baris:")
+print(
+    df_model[SKU_GROUP + ["Tahun", "Bulan", "Qty Terjual",
+                          "qty_lag1", "qty_trend", "qty_trend_sign"]]
+    .head().to_string(index=False)
+)
+
+# ------------------------------------------------------------
+# 3.2a One Hot Encoding: Jenis saja (Warna di-drop)
+#     Warna di-drop karena informasinya sudah tertangkap
+#     secara implisit di qty_lag1/qty_trend (dihitung per
+#     SKU group = Jenis x Warna x Ukuran).
+#     Jenis tetap di-OHE karena 24s vs 30s punya
+#     karakteristik penjualan yang berbeda.
+# ------------------------------------------------------------
+df_model = df_model.drop(columns=["Warna"])
+
+OHE_COLS = ["Jenis"]
 df_encoded = pd.get_dummies(df_model, columns=OHE_COLS, dtype=int)
 
 # ------------------------------------------------------------
@@ -292,10 +346,10 @@ ord_enc = OrdinalEncoder(categories=ordinal_order, dtype=int)
 df_encoded["Ukuran"] = ord_enc.fit_transform(df_encoded[["Ukuran"]])
 
 print(f"\n[3.2] Hasil Encoding:")
-print(f"   Jenis, Warna → One Hot Encoding (nominal)")
-print(f"   Ukuran       → Ordinal Encoding (s=0, m=1, l=2, xl=3, 2l=4, 3l=5)")
+print(f"   Jenis  → One Hot Encoding (nominal: Jenis_combet 24s, Jenis_combet 30s)")
+print(f"   Warna  → DROP (info sudah tercakup di qty_lag1/qty_trend per SKU)")
+print(f"   Ukuran → Ordinal Encoding (s=0, m=1, l=2, xl=3, 2l=4, 3l=5)")
 print(f"   Total kolom  : {df_encoded.shape[1]}")
-print(f"   Shape        : {df_encoded.shape}")
 print(f"\n   Daftar kolom:")
 for col in df_encoded.columns:
     print(f"   - {col}")
@@ -359,6 +413,121 @@ print(f"\n[3.5] Pemisahan Fitur (X) dan Target (y):")
 print(f"   X shape : {X.shape}")
 print(f"   Fitur   : {list(X.columns)}")
 print(f"   y shape : {y.shape}  → target: '{LABEL_COL}' (1=Perlu Restock, 0=Aman)")
+
+
+# ------------------------------------------------------------
+# 3.6 Heatmap Korelasi Fitur vs Target (setelah encoding)
+# ------------------------------------------------------------
+print(f"\n[3.6] Membuat heatmap korelasi fitur vs Target ...")
+
+# Buat dataframe lengkap: semua fitur + Target
+df_heatmap = X.copy()
+df_heatmap["Target"] = y.values
+
+# Hitung korelasi semua fitur terhadap Target, sort descending
+corr_full   = df_heatmap.corr()
+corr_target = corr_full["Target"].drop("Target").sort_values(ascending=False)
+
+# Bagi fitur baru vs lama untuk pewarnaan label
+NEW_FEATURES = ["qty_lag1", "qty_trend", "qty_trend_sign"]
+
+# ── Figure: 2 subplot (bar korelasi + full heatmap) ──────────
+fig_h, axes_h = plt.subplots(
+    1, 2,
+    figsize=(18, 7),
+    gridspec_kw={"width_ratios": [1, 2.2]}
+)
+fig_h.suptitle(
+    "Korelasi Fitur vs Target — Setelah Feature Engineering & Encoding",
+    fontsize=14, fontweight="bold"
+)
+
+# ── Plot kiri: Bar korelasi fitur vs Target ──────────────────
+# Warna: fitur baru = oranye, positif = merah, negatif = biru
+bar_colors = []
+for feat in corr_target.index:
+    if feat in NEW_FEATURES:
+        bar_colors.append("#FF9800")   # oranye = fitur baru
+    elif corr_target[feat] >= 0:
+        bar_colors.append("#d73027")   # merah  = positif
+    else:
+        bar_colors.append("#4575b4")   # biru   = negatif
+
+bars = axes_h[0].barh(
+    corr_target.index, corr_target.values,
+    color=bar_colors, edgecolor="white", height=0.7
+)
+axes_h[0].axvline(0, color="black", linewidth=0.8, linestyle="-")
+axes_h[0].set_title("Korelasi Setiap Fitur vs Target (1=Restock)", fontsize=11)
+axes_h[0].set_xlabel("Pearson Correlation (r)", fontsize=10)
+
+# Annotasi nilai di bar
+for bar, val in zip(bars, corr_target.values):
+    axes_h[0].text(
+        val + (0.008 if val >= 0 else -0.008),
+        bar.get_y() + bar.get_height() / 2,
+        f"{val:+.3f}", va="center",
+        ha="left" if val >= 0 else "right", fontsize=8
+    )
+
+# Warna label y: oranye untuk fitur baru
+for tick_label in axes_h[0].get_yticklabels():
+    feat_name = tick_label.get_text()
+    if feat_name in NEW_FEATURES:
+        tick_label.set_color("#E65100")
+        tick_label.set_fontweight("bold")
+
+# Legend manual
+from matplotlib.patches import Patch
+legend_elements = [
+    Patch(facecolor="#FF9800", label="Fitur baru (trend)"),
+    Patch(facecolor="#d73027", label="Korelasi positif"),
+    Patch(facecolor="#4575b4", label="Korelasi negatif"),
+]
+axes_h[0].legend(handles=legend_elements, fontsize=8, loc="lower right")
+axes_h[0].grid(True, axis="x", alpha=0.25, linestyle="--")
+
+# ── Plot kanan: Full Correlation Heatmap (semua fitur + Target) ──
+# Reorder: fitur baru di bawah, Target di pojok
+all_cols_sorted = (
+    [c for c in corr_full.columns if c not in NEW_FEATURES + ["Target"]]
+    + NEW_FEATURES
+    + ["Target"]
+)
+corr_reordered = corr_full.loc[all_cols_sorted, all_cols_sorted]
+
+mask_upper = np.triu(np.ones_like(corr_reordered, dtype=bool), k=1)
+sns.heatmap(
+    corr_reordered,
+    mask=mask_upper,
+    annot=True, fmt=".2f",
+    cmap="RdBu_r", center=0, vmin=-1, vmax=1,
+    linewidths=0.3, linecolor="#e0e0e0",
+    annot_kws={"size": 7},
+    square=True,
+    cbar_kws={"shrink": 0.75, "label": "Pearson r"},
+    ax=axes_h[1]
+)
+axes_h[1].set_title(
+    "Full Correlation Matrix (Fitur Baru ↓ disorot)", fontsize=11
+)
+axes_h[1].tick_params(axis="x", rotation=45, labelsize=7.5)
+axes_h[1].tick_params(axis="y", rotation=0,  labelsize=7.5)
+
+# Sorot label fitur baru pada heatmap (oranye + bold)
+for tick in axes_h[1].get_xticklabels():
+    if tick.get_text() in NEW_FEATURES:
+        tick.set_color("#E65100")
+        tick.set_fontweight("bold")
+for tick in axes_h[1].get_yticklabels():
+    if tick.get_text() in NEW_FEATURES:
+        tick.set_color("#E65100")
+        tick.set_fontweight("bold")
+
+plt.tight_layout()
+plt.savefig("output_feature_heatmap.png", dpi=150, bbox_inches="tight")
+plt.show()
+print("   Heatmap disimpan ke 'output_feature_heatmap.png'")
 
 print("\n" + "=" * 60)
 print("   STEP 3 SELESAI - Encoding berhasil!")
@@ -434,7 +603,11 @@ else:
 #     Kolom OHE (biner 0/1) TIDAK di-scale → sudah dalam range [0,1]
 #     PENTING: fit hanya di X_train → mencegah data leakage
 # ------------------------------------------------------------
-NUMERIC_COLS    = [c for c in ["Bulan", "Tahun", "Ukuran"] if c in X_train.columns]
+# qty_lag1 & qty_trend perlu di-scale (range bisa 0-200)
+# qty_trend_sign sudah -1/0/1 tapi tetap dimasukkan agar konsisten
+NUMERIC_COLS    = [c for c in ["Bulan", "Tahun", "Ukuran",
+                                "qty_lag1", "qty_trend", "qty_trend_sign"]
+                   if c in X_train.columns]
 OHE_COLS_ACTUAL = [c for c in X_train.columns if c not in NUMERIC_COLS]
 
 scaler = MinMaxScaler()
@@ -533,22 +706,10 @@ from sklearn.metrics  import (confusion_matrix, classification_report,
 from sklearn.model_selection import cross_val_score
 
 # ------------------------------------------------------------
-# 5.1 Cari K optimal (k=1 s/d 20) via Cross-Validation
+# 5.1 KNN dengan K yang sudah ditentukan
 # ------------------------------------------------------------
-print("\n[5.1] Mencari K Optimal (cross-validation 20-fold, k=1-20):")
-
-k_range   = range(1, 21)
-cv_scores = []
-
-for k in k_range:
-    knn_cv = KNeighborsClassifier(n_neighbors=k, metric="manhattan", weights="distance")
-    scores  = cross_val_score(knn_cv, X_train_smote, y_train_smote,
-                               cv=20, scoring="accuracy")
-    cv_scores.append(scores.mean())
-    print(f"   k={k:2d}  →  CV Accuracy: {scores.mean():.4f} ± {scores.std():.4f}")
-
-best_k = 5
-print(f"\n   ✅ K Terbaik : k = {best_k}  (CV Accuracy = {max(cv_scores):.4f})")
+best_k = 10  # K dipilih manual berdasarkan eksperimen
+print(f"\n[5.1] K yang digunakan : k = {best_k} (manhattan, weights=distance, SMOTE-balanced)")
 
 # ------------------------------------------------------------
 # 5.2 Train KNN dengan K terbaik
@@ -594,31 +755,134 @@ print(f"   Accuracy keseluruhan : {acc*100:.2f}%")
 # ------------------------------------------------------------
 print("\n[5.5] Membuat visualisasi KNN ...")
 
-fig, axes = plt.subplots(1, 2, figsize=(14, 5))
-fig.suptitle(f"KNN Training — k={best_k} (MinMaxScaler, manhattan)",
-             fontsize=14, fontweight="bold")
+from sklearn.decomposition import PCA
 
-# --- Plot 1: Confusion Matrix Heatmap ---
+# Reduksi dimensi dengan PCA ke 2D untuk scatter plot
+pca = PCA(n_components=2, random_state=RANDOM_STATE)
+
+# PCA fit pada data training sebelum SMOTE, transform keduanya
+X_train_pca  = pca.fit_transform(X_train_scaled)
+X_smote_pca  = pca.transform(X_train_smote)
+X_test_pca   = pca.transform(X_test_scaled)
+
+var_exp = pca.explained_variance_ratio_
+print(f"   PCA 2 komponen menjelaskan {var_exp.sum()*100:.1f}% variansi data")
+
+# Warna & marker per kelas
+COLOR_MAP  = {0: "#2196F3", 1: "#F44336"}   # biru = Aman, merah = Restock
+LABEL_MAP  = {0: "Aman (0)", 1: "Perlu Restock (1)"}
+MARKER_MAP = {0: "o", 1: "^"}
+
+# ── Figure utama: 2×2 layout ──────────────────────────────────
+fig, axes = plt.subplots(2, 2, figsize=(16, 13))
+fig.suptitle(
+    f"KNN Training — k={best_k} (MinMaxScaler, manhattan, SMOTE)",
+    fontsize=15, fontweight="bold", y=1.01
+)
+
+# --- Plot 1 (atas-kiri): Scatter distribusi SEBELUM SMOTE ---
+ax_pre = axes[0, 0]
+for cls in [0, 1]:
+    mask = (y_train.reset_index(drop=True) == cls)
+    ax_pre.scatter(
+        X_train_pca[mask, 0], X_train_pca[mask, 1],
+        c=COLOR_MAP[cls], marker=MARKER_MAP[cls],
+        label=LABEL_MAP[cls], alpha=0.8, s=70, edgecolors="white", linewidths=0.5
+    )
+ax_pre.set_title(
+    f"Distribusi Data Training — Sebelum SMOTE\n"
+    f"({len(X_train_scaled)} sampel | PCA explains {var_exp.sum()*100:.1f}% var)",
+    fontsize=11
+)
+ax_pre.set_xlabel(f"PC 1 ({var_exp[0]*100:.1f}%)", fontsize=10)
+ax_pre.set_ylabel(f"PC 2 ({var_exp[1]*100:.1f}%)", fontsize=10)
+ax_pre.legend(fontsize=9, loc="best")
+ax_pre.grid(True, alpha=0.25, linestyle="--")
+
+# --- Plot 2 (atas-kanan): Scatter distribusi SESUDAH SMOTE ---
+ax_post = axes[0, 1]
+# Pisahkan data asli vs sintetis berdasarkan index
+n_orig  = len(X_train_scaled)
+for cls in [0, 1]:
+    # Data asli
+    mask_orig = (y_train_smote[:n_orig] == cls)
+    ax_post.scatter(
+        X_smote_pca[:n_orig][mask_orig, 0],
+        X_smote_pca[:n_orig][mask_orig, 1],
+        c=COLOR_MAP[cls], marker=MARKER_MAP[cls],
+        label=f"{LABEL_MAP[cls]} (asli)",
+        alpha=0.8, s=70, edgecolors="white", linewidths=0.5
+    )
+    # Data sintetis SMOTE
+    mask_synth = (y_train_smote[n_orig:] == cls)
+    ax_post.scatter(
+        X_smote_pca[n_orig:][mask_synth, 0],
+        X_smote_pca[n_orig:][mask_synth, 1],
+        c=COLOR_MAP[cls], marker="x",
+        label=f"{LABEL_MAP[cls]} (SMOTE)",
+        alpha=0.55, s=55, linewidths=1.2
+    )
+n_synth_vis = len(X_train_smote) - n_orig
+ax_post.set_title(
+    f"Distribusi Data Training — Sesudah SMOTE\n"
+    f"({len(X_train_smote)} sampel | +{n_synth_vis} sintetis, marker ✕)",
+    fontsize=11
+)
+ax_post.set_xlabel(f"PC 1 ({var_exp[0]*100:.1f}%)", fontsize=10)
+ax_post.set_ylabel(f"PC 2 ({var_exp[1]*100:.1f}%)", fontsize=10)
+ax_post.legend(fontsize=8, loc="best", ncol=2)
+ax_post.grid(True, alpha=0.25, linestyle="--")
+
+# --- Plot 3 (bawah-kiri): Confusion Matrix Heatmap ---
 cm_labels = ["Aman (0)", "Restock (1)"]
 sns.heatmap(cm, annot=True, fmt="d", cmap="Blues",
             xticklabels=cm_labels, yticklabels=cm_labels,
-            linewidths=1, linecolor="gray", ax=axes[0],
+            linewidths=1, linecolor="gray", ax=axes[1, 0],
             annot_kws={"size": 14, "weight": "bold"})
-axes[0].set_title(f"Confusion Matrix (Accuracy={acc*100:.1f}%)", fontsize=12)
-axes[0].set_ylabel("Aktual", fontsize=11)
-axes[0].set_xlabel("Prediksi", fontsize=11)
+axes[1, 0].set_title(f"Confusion Matrix (Accuracy={acc*100:.1f}%)", fontsize=12)
+axes[1, 0].set_ylabel("Aktual", fontsize=11)
+axes[1, 0].set_xlabel("Prediksi", fontsize=11)
 
-# --- Plot 2: CV Accuracy per K ---
-axes[1].plot(list(k_range), cv_scores, marker="o", color="#4C72B0", linewidth=2)
-axes[1].axvline(best_k, color="red", linestyle="--", linewidth=1.5,
-                label=f"K terbaik = {best_k}")
-axes[1].scatter([best_k], [max(cv_scores)], color="red", s=100, zorder=5)
-axes[1].set_title("CV Accuracy per Nilai K", fontsize=12)
-axes[1].set_xlabel("K (Jumlah Tetangga)")
-axes[1].set_ylabel("CV Accuracy")
-axes[1].set_xticks(list(k_range))
-axes[1].legend()
-axes[1].grid(True, alpha=0.3)
+# --- Plot 4 (bawah-kanan): Metrics per Kelas (Precision / Recall / F1) ---
+from sklearn.metrics import precision_recall_fscore_support
+
+precisions, recalls, f1s, _ = precision_recall_fscore_support(
+    y_test, y_pred, labels=[0, 1]
+)
+
+ax_m = axes[1, 1]
+class_labels = ["Aman (0)", "Restock (1)"]
+metric_names = ["Precision", "Recall", "F1-Score"]
+metric_vals  = [precisions, recalls, f1s]
+colors_m     = ["#42A5F5", "#66BB6A", "#FFA726"]
+
+x     = np.arange(len(class_labels))
+width = 0.22
+
+for i, (name, vals, col) in enumerate(zip(metric_names, metric_vals, colors_m)):
+    bars = ax_m.bar(
+        x + (i - 1) * width, vals, width,
+        label=name, color=col, edgecolor="white", linewidth=0.8
+    )
+    for bar, val in zip(bars, vals):
+        ax_m.text(
+            bar.get_x() + bar.get_width() / 2,
+            bar.get_height() + 0.012,
+            f"{val:.2f}",
+            ha="center", va="bottom", fontsize=9, fontweight="bold"
+        )
+
+# Garis accuracy keseluruhan
+ax_m.axhline(acc, color="#E53935", linestyle="--", linewidth=1.5,
+             label=f"Accuracy = {acc*100:.1f}%")
+
+ax_m.set_title(f"Metrik Evaluasi per Kelas (k={best_k})", fontsize=12)
+ax_m.set_ylabel("Score", fontsize=10)
+ax_m.set_xticks(x)
+ax_m.set_xticklabels(class_labels, fontsize=10)
+ax_m.set_ylim(0, 1.15)
+ax_m.legend(fontsize=8, loc="lower right")
+ax_m.grid(True, axis="y", alpha=0.25, linestyle="--")
 
 plt.tight_layout()
 plt.savefig("output_knn.png", dpi=150, bbox_inches="tight")
