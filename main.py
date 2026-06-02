@@ -184,18 +184,7 @@ ax1.text(0.97, 0.72, skew_label, transform=ax1.transAxes,
 plt.tight_layout()
 plt.show()
 
-# %% ── Plot 2: Q-Q Plot (normality check) ────────────────────────────
-(osm, osr), (slope, intercept, r) = scipy_stats.probplot(df[TARGET_COL], dist="norm")
-fig2, ax2 = plt.subplots(figsize=(7, 5))
-ax2.scatter(osm, osr, color="#4C72B0", alpha=0.7, s=30, label="Data")
-ax2.plot(osm, slope * np.array(osm) + intercept, color="red", linewidth=1.5, label="Garis Normal")
-ax2.set_title(f"Q-Q Plot (Normalitas)  —  R²={r**2:.4f}", fontsize=13)
-ax2.set_xlabel("Theoretical Quantiles")
-ax2.set_ylabel("Sample Quantiles")
-ax2.legend(fontsize=9)
-ax2.grid(True, alpha=0.3)
-plt.tight_layout()
-plt.show()
+
 
 # %% ── Plot 3: Boxplot Outlier ────────────────────────────────────────
 fig3, ax3 = plt.subplots(figsize=(5, 6))
@@ -208,20 +197,7 @@ ax3.set_ylabel("Qty Terjual")
 plt.tight_layout()
 plt.show()
 
-# %% ── Plot 4: Violin Plot distribusi per Jenis ───────────────────────
-jenis_list  = df["Jenis"].unique()
-data_violin = [df[df["Jenis"] == j][TARGET_COL].values for j in jenis_list]
-fig4, ax4 = plt.subplots(figsize=(7, 5))
-vp = ax4.violinplot(data_violin, showmedians=True)
-for pc in vp["bodies"]:
-    pc.set_facecolor("#4C72B0")
-    pc.set_alpha(0.7)
-ax4.set_xticks(range(1, len(jenis_list) + 1))
-ax4.set_xticklabels(jenis_list, rotation=15, fontsize=9)
-ax4.set_title("Distribusi Qty per Jenis (Violin)", fontsize=13)
-ax4.set_ylabel("Qty Terjual")
-plt.tight_layout()
-plt.show()
+
 
 # %% ── Plot 5: Tren Penjualan per Bulan-Tahun ─────────────────────────
 fig5, ax5 = plt.subplots(figsize=(10, 4))
@@ -233,14 +209,7 @@ ax5.tick_params(axis="x", rotation=60, labelsize=7)
 plt.tight_layout()
 plt.show()
 
-# %% ── Plot 6: Rata-rata Qty per Warna ────────────────────────────────
-warna_avg = df.groupby("Warna")[TARGET_COL].mean().sort_values(ascending=True)
-fig6, ax6 = plt.subplots(figsize=(8, 5))
-ax6.barh(warna_avg.index, warna_avg.values, color="#55A868", edgecolor="white")
-ax6.set_title("Rata-rata Qty Terjual per Warna", fontsize=13)
-ax6.set_xlabel("Rata-rata Qty")
-plt.tight_layout()
-plt.show()
+
 
 # %% ── Plot 7: Korelasi Fitur vs Target ───────────────────────────────
 print(f"\n[2.6] KORELASI FITUR vs TARGET (1=Perlu Restock, 0=Aman):")
@@ -734,14 +703,14 @@ from sklearn.model_selection import cross_val_score
 # 5.1 KNN dengan K yang sudah ditentukan
 # ------------------------------------------------------------
 best_k = 10  # K dipilih manual berdasarkan eksperimen
-print(f"\n[5.1] K yang digunakan : k = {best_k} (manhattan, weights=distance, SMOTE-balanced)")
+print(f"\n[5.1] K yang digunakan : k = {best_k} (euclidean, weights=distance, SMOTE-balanced)")
 
 # ------------------------------------------------------------
 # 5.2 Train KNN dengan K terbaik
 # ------------------------------------------------------------
-print(f"\n[5.2] Training KNN (k={best_k}, metric=manhattan, weights=distance, data=SMOTE-balanced)...")
+print(f"\n[5.2] Training KNN (k={best_k}, metric=euclidean, weights=distance, data=SMOTE-balanced)...")
 
-knn = KNeighborsClassifier(n_neighbors=best_k, metric="manhattan", weights="distance")
+knn = KNeighborsClassifier(n_neighbors=best_k, metric="euclidean", weights="distance")
 knn.fit(X_train_smote, y_train_smote)
 
 # ------------------------------------------------------------
@@ -776,111 +745,40 @@ acc = accuracy_score(y_test, y_pred)
 print(f"   Accuracy keseluruhan : {acc*100:.2f}%")
 
 # ------------------------------------------------------------
-# 5.6 Visualisasi: Confusion Matrix + CV Score per K
+# 5.6 Visualisasi: Confusion Matrix + Metrik Evaluasi
 # ------------------------------------------------------------
 print("\n[5.5] Membuat visualisasi KNN ...")
 
-from sklearn.decomposition import PCA
-
-# Reduksi dimensi dengan PCA ke 2D untuk scatter plot
-pca = PCA(n_components=2, random_state=RANDOM_STATE)
-
-# PCA fit pada data training sebelum SMOTE, transform keduanya
-X_train_pca  = pca.fit_transform(X_train_scaled)
-X_smote_pca  = pca.transform(X_train_smote)
-X_test_pca   = pca.transform(X_test_scaled)
-
-var_exp = pca.explained_variance_ratio_
-print(f"   PCA 2 komponen menjelaskan {var_exp.sum()*100:.1f}% variansi data")
-
-# Warna & marker per kelas
-COLOR_MAP  = {0: "#2196F3", 1: "#F44336"}   # biru = Aman, merah = Restock
-LABEL_MAP  = {0: "Aman (0)", 1: "Perlu Restock (1)"}
-MARKER_MAP = {0: "o", 1: "^"}
-
-# ── Figure utama: 2×2 layout ──────────────────────────────────
-fig, axes = plt.subplots(2, 2, figsize=(16, 13))
-fig.suptitle(
-    f"KNN Training — k={best_k} (MinMaxScaler, manhattan, SMOTE)",
-    fontsize=15, fontweight="bold", y=1.01
-)
-
-# --- Plot 1 (atas-kiri): Scatter distribusi SEBELUM SMOTE ---
-ax_pre = axes[0, 0]
-for cls in [0, 1]:
-    mask = (y_train.reset_index(drop=True) == cls)
-    ax_pre.scatter(
-        X_train_pca[mask, 0], X_train_pca[mask, 1],
-        c=COLOR_MAP[cls], marker=MARKER_MAP[cls],
-        label=LABEL_MAP[cls], alpha=0.8, s=70, edgecolors="white", linewidths=0.5
-    )
-ax_pre.set_title(
-    f"Distribusi Data Training — Sebelum SMOTE\n"
-    f"({len(X_train_scaled)} sampel | PCA explains {var_exp.sum()*100:.1f}% var)",
-    fontsize=11
-)
-ax_pre.set_xlabel(f"PC 1 ({var_exp[0]*100:.1f}%)", fontsize=10)
-ax_pre.set_ylabel(f"PC 2 ({var_exp[1]*100:.1f}%)", fontsize=10)
-ax_pre.legend(fontsize=9, loc="best")
-ax_pre.grid(True, alpha=0.25, linestyle="--")
-
-# --- Plot 2 (atas-kanan): Scatter distribusi SESUDAH SMOTE ---
-ax_post = axes[0, 1]
-# Pisahkan data asli vs sintetis berdasarkan index
-n_orig  = len(X_train_scaled)
-for cls in [0, 1]:
-    # Data asli
-    mask_orig = (y_train_smote[:n_orig] == cls)
-    ax_post.scatter(
-        X_smote_pca[:n_orig][mask_orig, 0],
-        X_smote_pca[:n_orig][mask_orig, 1],
-        c=COLOR_MAP[cls], marker=MARKER_MAP[cls],
-        label=f"{LABEL_MAP[cls]} (asli)",
-        alpha=0.8, s=70, edgecolors="white", linewidths=0.5
-    )
-    # Data sintetis SMOTE
-    mask_synth = (y_train_smote[n_orig:] == cls)
-    ax_post.scatter(
-        X_smote_pca[n_orig:][mask_synth, 0],
-        X_smote_pca[n_orig:][mask_synth, 1],
-        c=COLOR_MAP[cls], marker="x",
-        label=f"{LABEL_MAP[cls]} (SMOTE)",
-        alpha=0.55, s=55, linewidths=1.2
-    )
-n_synth_vis = len(X_train_smote) - n_orig
-ax_post.set_title(
-    f"Distribusi Data Training — Sesudah SMOTE\n"
-    f"({len(X_train_smote)} sampel | +{n_synth_vis} sintetis, marker ✕)",
-    fontsize=11
-)
-ax_post.set_xlabel(f"PC 1 ({var_exp[0]*100:.1f}%)", fontsize=10)
-ax_post.set_ylabel(f"PC 2 ({var_exp[1]*100:.1f}%)", fontsize=10)
-ax_post.legend(fontsize=8, loc="best", ncol=2)
-ax_post.grid(True, alpha=0.25, linestyle="--")
-
-# --- Plot 3 (bawah-kiri): Confusion Matrix Heatmap ---
-cm_labels = ["Aman (0)", "Restock (1)"]
-sns.heatmap(cm, annot=True, fmt="d", cmap="Blues",
-            xticklabels=cm_labels, yticklabels=cm_labels,
-            linewidths=1, linecolor="gray", ax=axes[1, 0],
-            annot_kws={"size": 14, "weight": "bold"})
-axes[1, 0].set_title(f"Confusion Matrix (Accuracy={acc*100:.1f}%)", fontsize=12)
-axes[1, 0].set_ylabel("Aktual", fontsize=11)
-axes[1, 0].set_xlabel("Prediksi", fontsize=11)
-
-# --- Plot 4 (bawah-kanan): Metrics per Kelas (Precision / Recall / F1) ---
 from sklearn.metrics import precision_recall_fscore_support
 
 precisions, recalls, f1s, _ = precision_recall_fscore_support(
     y_test, y_pred, labels=[0, 1]
 )
 
-ax_m = axes[1, 1]
+# ── Figure: 1×2 layout ────────────────────────────────────────
+fig, axes = plt.subplots(1, 2, figsize=(14, 6))
+fig.suptitle(
+    f"KNN Evaluasi — k={best_k} (MinMaxScaler, euclidean, SMOTE)",
+    fontsize=14, fontweight="bold"
+)
+
+# --- Plot 1 (kiri): Confusion Matrix Heatmap ---
+cm_labels = ["Aman (0)", "Restock (1)"]
+sns.heatmap(cm, annot=True, fmt="d", cmap="Blues",
+            xticklabels=cm_labels, yticklabels=cm_labels,
+            linewidths=1, linecolor="gray", ax=axes[0],
+            annot_kws={"size": 14, "weight": "bold"})
+axes[0].set_title(f"Confusion Matrix (Accuracy={acc*100:.1f}%)", fontsize=12)
+axes[0].set_ylabel("Aktual", fontsize=11)
+axes[0].set_xlabel("Prediksi", fontsize=11)
+
+# --- Plot 2 (kanan): Metrics per Kelas (Precision / Recall / F1) ---
 class_labels = ["Aman (0)", "Restock (1)"]
 metric_names = ["Precision", "Recall", "F1-Score"]
 metric_vals  = [precisions, recalls, f1s]
 colors_m     = ["#42A5F5", "#66BB6A", "#FFA726"]
 
+ax_m  = axes[1]
 x     = np.arange(len(class_labels))
 width = 0.22
 
