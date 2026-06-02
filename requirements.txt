@@ -6,3 +6,6 @@ seaborn
 joblib
 openpyxl
 imbalanced-learn
+streamlit
+plotly
+scipy

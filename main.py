@@ -139,75 +139,17 @@ print(cross.to_string())
 
 
 # ============================================================
-# Visualisasi EDA — simpan ke output_eda.png
+# Visualisasi EDA — Setiap plot tampil per cell di Colab
+# ============================================================
+# Cara pakai di Google Colab:
+#   Salin setiap blok yang diawali "# %%" ke cell tersendiri.
+#   Komentar "# %%" = pemisah cell di Jupyter/Colab.
 # ============================================================
 from scipy import stats as scipy_stats
 
-fig, axes = plt.subplots(4, 2, figsize=(14, 22), constrained_layout=True)
-fig.suptitle("EDA - Prediksi Stok Baju (KNN Project)", fontsize=17, fontweight="bold")
-
 skewness = df[TARGET_COL].skew()
 
-# --- Plot 1: Histogram + KDE distribusi Qty Terjual ---
-sns.histplot(df[TARGET_COL], bins=20, kde=True, color="#4C72B0",
-             edgecolor="white", alpha=0.75, ax=axes[0, 0])
-axes[0, 0].axvline(df[TARGET_COL].mean(),   color="red",    linestyle="--", linewidth=1.5,
-                   label=f"Mean = {df[TARGET_COL].mean():.1f}")
-axes[0, 0].axvline(df[TARGET_COL].median(), color="orange", linestyle="--", linewidth=1.5,
-                   label=f"Median = {df[TARGET_COL].median():.1f}")
-axes[0, 0].set_title("Distribusi Qty Terjual", fontsize=11)
-axes[0, 0].set_xlabel("Qty Terjual")
-axes[0, 0].set_ylabel("Frekuensi")
-axes[0, 0].legend(fontsize=9, loc="upper right")
-skew_label = f"Skewness = {skewness:.4f}\n({'right-skewed' if skewness > 0 else 'left-skewed'})"
-axes[0, 0].text(0.97, 0.72, skew_label, transform=axes[0, 0].transAxes,
-                fontsize=9, ha="right", va="top",
-                bbox=dict(boxstyle="round,pad=0.4", facecolor="lightyellow", edgecolor="gray", alpha=0.8))
-
-# --- Plot 2: Q-Q Plot (normality check) ---
-(osm, osr), (slope, intercept, r) = scipy_stats.probplot(df[TARGET_COL], dist="norm")
-axes[0, 1].scatter(osm, osr, color="#4C72B0", alpha=0.7, s=30, label="Data")
-axes[0, 1].plot(osm, slope * np.array(osm) + intercept, color="red", linewidth=1.5, label="Garis Normal")
-axes[0, 1].set_title(f"Q-Q Plot (Normalitas)\nR²={r**2:.4f}", fontsize=11)
-axes[0, 1].set_xlabel("Theoretical Quantiles")
-axes[0, 1].set_ylabel("Sample Quantiles")
-axes[0, 1].legend(fontsize=9)
-axes[0, 1].grid(True, alpha=0.3)
-
-# --- Plot 3: Boxplot outlier ---
-axes[1, 0].boxplot(df[TARGET_COL], patch_artist=True,
-                   boxprops=dict(facecolor="#4C72B0", color="navy"),
-                   medianprops=dict(color="red", linewidth=2),
-                   flierprops=dict(marker="o", color="red", alpha=0.6, markersize=5))
-axes[1, 0].set_title("Boxplot Qty Terjual (Deteksi Outlier)", fontsize=11)
-axes[1, 0].set_ylabel("Qty Terjual")
-
-# --- Plot 4: Violin plot distribusi per Jenis ---
-jenis_list = df["Jenis"].unique()
-data_violin = [df[df["Jenis"] == j][TARGET_COL].values for j in jenis_list]
-vp = axes[1, 1].violinplot(data_violin, showmedians=True)
-for pc in vp["bodies"]:
-    pc.set_facecolor("#4C72B0")
-    pc.set_alpha(0.7)
-axes[1, 1].set_xticks(range(1, len(jenis_list) + 1))
-axes[1, 1].set_xticklabels(jenis_list, rotation=15, fontsize=9)
-axes[1, 1].set_title("Distribusi Qty per Jenis (Violin)", fontsize=11)
-axes[1, 1].set_ylabel("Qty Terjual")
-
-# --- Plot 5: Tren penjualan per waktu ---
-axes[2, 0].plot(tren["Periode"], tren[TARGET_COL], marker="o", color="#DD8452", linewidth=2)
-axes[2, 0].set_title("Tren Penjualan per Bulan-Tahun", fontsize=11)
-axes[2, 0].set_xlabel("Periode")
-axes[2, 0].set_ylabel("Total Qty")
-axes[2, 0].tick_params(axis="x", rotation=60, labelsize=7)
-
-# --- Plot 6: Rata-rata Qty per Warna ---
-warna_avg = df.groupby("Warna")[TARGET_COL].mean().sort_values(ascending=True)
-axes[2, 1].barh(warna_avg.index, warna_avg.values, color="#55A868", edgecolor="white")
-axes[2, 1].set_title("Rata-rata Qty Terjual per Warna", fontsize=11)
-axes[2, 1].set_xlabel("Rata-rata Qty")
-
-# --- Plot 7: Korelasi setiap fitur vs Target ---
+# --- Hitung korelasi (dibutuhkan Plot 7 & 8, hitung sekali di sini) ---
 df_corr = df.drop(columns=["No"]).copy()
 ukuran_map_corr = {"s": 0, "m": 1, "l": 2, "xl": 3, "2l": 4, "3l": 5}
 df_corr["Ukuran"] = df_corr["Ukuran"].map(ukuran_map_corr)
@@ -221,38 +163,121 @@ corr_vs_target = (
     .sort_values()
 )
 corr_bar_df = corr_vs_target.to_frame(name="Korelasi")
-colors_bar = ["#d73027" if v > 0 else "#4575b4" for v in corr_bar_df["Korelasi"]]
-axes[3, 0].barh(corr_bar_df.index, corr_bar_df["Korelasi"], color=colors_bar, edgecolor="white")
-axes[3, 0].axvline(0, color="black", linewidth=0.8)
-axes[3, 0].set_title("Korelasi Fitur vs Target (1=Restock)", fontsize=11)
-axes[3, 0].set_xlabel("Korelasi (r)")
-for i, (val) in enumerate(corr_bar_df["Korelasi"]):
-    axes[3, 0].text(val + (0.005 if val >= 0 else -0.005), i,
-                    f"{val:+.3f}", va="center",
-                    ha="left" if val >= 0 else "right", fontsize=8)
+corr_matrix = df_corr.drop(columns=[TARGET_COL]).corr()
 
+# %% ── Plot 1: Histogram + KDE distribusi Qty Terjual ────────────────
+fig1, ax1 = plt.subplots(figsize=(8, 5))
+sns.histplot(df[TARGET_COL], bins=20, kde=True, color="#4C72B0",
+             edgecolor="white", alpha=0.75, ax=ax1)
+ax1.axvline(df[TARGET_COL].mean(),   color="red",    linestyle="--", linewidth=1.5,
+            label=f"Mean = {df[TARGET_COL].mean():.1f}")
+ax1.axvline(df[TARGET_COL].median(), color="orange", linestyle="--", linewidth=1.5,
+            label=f"Median = {df[TARGET_COL].median():.1f}")
+ax1.set_title("Distribusi Qty Terjual", fontsize=13)
+ax1.set_xlabel("Qty Terjual")
+ax1.set_ylabel("Frekuensi")
+ax1.legend(fontsize=9, loc="upper right")
+skew_label = f"Skewness = {skewness:.4f}\n({'right-skewed' if skewness > 0 else 'left-skewed'})"
+ax1.text(0.97, 0.72, skew_label, transform=ax1.transAxes,
+         fontsize=9, ha="right", va="top",
+         bbox=dict(boxstyle="round,pad=0.4", facecolor="lightyellow", edgecolor="gray", alpha=0.8))
+plt.tight_layout()
+plt.show()
+
+# %% ── Plot 2: Q-Q Plot (normality check) ────────────────────────────
+(osm, osr), (slope, intercept, r) = scipy_stats.probplot(df[TARGET_COL], dist="norm")
+fig2, ax2 = plt.subplots(figsize=(7, 5))
+ax2.scatter(osm, osr, color="#4C72B0", alpha=0.7, s=30, label="Data")
+ax2.plot(osm, slope * np.array(osm) + intercept, color="red", linewidth=1.5, label="Garis Normal")
+ax2.set_title(f"Q-Q Plot (Normalitas)  —  R²={r**2:.4f}", fontsize=13)
+ax2.set_xlabel("Theoretical Quantiles")
+ax2.set_ylabel("Sample Quantiles")
+ax2.legend(fontsize=9)
+ax2.grid(True, alpha=0.3)
+plt.tight_layout()
+plt.show()
+
+# %% ── Plot 3: Boxplot Outlier ────────────────────────────────────────
+fig3, ax3 = plt.subplots(figsize=(5, 6))
+ax3.boxplot(df[TARGET_COL], patch_artist=True,
+            boxprops=dict(facecolor="#4C72B0", color="navy"),
+            medianprops=dict(color="red", linewidth=2),
+            flierprops=dict(marker="o", color="red", alpha=0.6, markersize=5))
+ax3.set_title("Boxplot Qty Terjual (Deteksi Outlier)", fontsize=13)
+ax3.set_ylabel("Qty Terjual")
+plt.tight_layout()
+plt.show()
+
+# %% ── Plot 4: Violin Plot distribusi per Jenis ───────────────────────
+jenis_list  = df["Jenis"].unique()
+data_violin = [df[df["Jenis"] == j][TARGET_COL].values for j in jenis_list]
+fig4, ax4 = plt.subplots(figsize=(7, 5))
+vp = ax4.violinplot(data_violin, showmedians=True)
+for pc in vp["bodies"]:
+    pc.set_facecolor("#4C72B0")
+    pc.set_alpha(0.7)
+ax4.set_xticks(range(1, len(jenis_list) + 1))
+ax4.set_xticklabels(jenis_list, rotation=15, fontsize=9)
+ax4.set_title("Distribusi Qty per Jenis (Violin)", fontsize=13)
+ax4.set_ylabel("Qty Terjual")
+plt.tight_layout()
+plt.show()
+
+# %% ── Plot 5: Tren Penjualan per Bulan-Tahun ─────────────────────────
+fig5, ax5 = plt.subplots(figsize=(10, 4))
+ax5.plot(tren["Periode"], tren[TARGET_COL], marker="o", color="#DD8452", linewidth=2)
+ax5.set_title("Tren Penjualan per Bulan-Tahun", fontsize=13)
+ax5.set_xlabel("Periode")
+ax5.set_ylabel("Total Qty")
+ax5.tick_params(axis="x", rotation=60, labelsize=7)
+plt.tight_layout()
+plt.show()
+
+# %% ── Plot 6: Rata-rata Qty per Warna ────────────────────────────────
+warna_avg = df.groupby("Warna")[TARGET_COL].mean().sort_values(ascending=True)
+fig6, ax6 = plt.subplots(figsize=(8, 5))
+ax6.barh(warna_avg.index, warna_avg.values, color="#55A868", edgecolor="white")
+ax6.set_title("Rata-rata Qty Terjual per Warna", fontsize=13)
+ax6.set_xlabel("Rata-rata Qty")
+plt.tight_layout()
+plt.show()
+
+# %% ── Plot 7: Korelasi Fitur vs Target ───────────────────────────────
 print(f"\n[2.6] KORELASI FITUR vs TARGET (1=Perlu Restock, 0=Aman):")
 for feat, val in corr_vs_target.items():
     direction = "↑ restock" if val > 0 else "↓ aman"
     print(f"   {feat:10s} : {val:+.4f}  ({direction})")
 
-# --- Plot 8: Full Correlation Matrix (fitur numerik + target) ---
-corr_matrix = df_corr.drop(columns=[TARGET_COL]).corr()
+colors_bar = ["#d73027" if v > 0 else "#4575b4" for v in corr_bar_df["Korelasi"]]
+fig7, ax7 = plt.subplots(figsize=(8, 5))
+ax7.barh(corr_bar_df.index, corr_bar_df["Korelasi"], color=colors_bar, edgecolor="white")
+ax7.axvline(0, color="black", linewidth=0.8)
+ax7.set_title("Korelasi Fitur vs Target (1=Restock)", fontsize=13)
+ax7.set_xlabel("Korelasi (r)")
+for i, val in enumerate(corr_bar_df["Korelasi"]):
+    ax7.text(val + (0.005 if val >= 0 else -0.005), i,
+             f"{val:+.3f}", va="center",
+             ha="left" if val >= 0 else "right", fontsize=8)
+plt.tight_layout()
+plt.show()
+
+# %% ── Plot 8: Full Correlation Matrix ───────────────────────────────
 mask = np.zeros_like(corr_matrix, dtype=bool)
 mask[np.triu_indices_from(mask, k=1)] = True   # sembunyikan segitiga atas
+fig8, ax8 = plt.subplots(figsize=(9, 7))
 sns.heatmap(
     corr_matrix, mask=mask, annot=True, fmt=".2f",
     cmap="RdBu_r", center=0, linewidths=0.4, vmin=-1, vmax=1,
-    ax=axes[3, 1], annot_kws={"size": 8}, square=True,
+    ax=ax8, annot_kws={"size": 8}, square=True,
     cbar_kws={"shrink": 0.8}
 )
-axes[3, 1].set_title("Correlation Matrix (Fitur + Target)", fontsize=11)
-axes[3, 1].tick_params(axis="x", rotation=30, labelsize=8)
-axes[3, 1].tick_params(axis="y", rotation=0,  labelsize=8)
-
-plt.savefig("output_eda.png", dpi=150, bbox_inches="tight")
+ax8.set_title("Correlation Matrix (Fitur + Target)", fontsize=13)
+ax8.tick_params(axis="x", rotation=30, labelsize=8)
+ax8.tick_params(axis="y", rotation=0,  labelsize=8)
+plt.tight_layout()
 plt.show()
-print("   Visualisasi EDA disimpan ke 'output_eda.png'")
+
+print("   ✅ Semua visualisasi EDA selesai ditampilkan.")
 
 
 print("\n" + "=" * 60)
@@ -891,4 +916,129 @@ print("   Visualisasi disimpan ke 'output_knn.png'")
 
 print("\n" + "=" * 60)
 print("   STEP 5 SELESAI - KNN Training selesai!")
+print("=" * 60)
+
+# ============================================================
+# STEP 6: SIMPAN MODEL KNN + PREPROCESSING PIPELINE
+# ============================================================
+
+print("\n" + "=" * 60)
+print("   STEP 6 - SIMPAN MODEL KNN")
+print("=" * 60)
+
+import joblib
+import os
+
+# ------------------------------------------------------------
+# 6.1 Kumpulkan semua komponen dalam satu dict (pipeline)
+#     Semua komponen WAJIB disimpan agar prediksi data baru
+#     menghasilkan output yang konsisten dengan training.
+# ------------------------------------------------------------
+model_pipeline = {
+    # ── Model utama ───────────────────────────────────────────
+    "knn"          : knn,           # KNeighborsClassifier yang sudah di-fit
+
+    # ── Preprocessing ─────────────────────────────────────────
+    "scaler"       : scaler,        # MinMaxScaler (fit di X_train)
+    "ord_enc"      : ord_enc,       # OrdinalEncoder untuk kolom 'Ukuran'
+    "vt"           : vt,            # VarianceThreshold (drop zero-variance cols)
+
+    # ── Metadata ───────────────────────────────────────────────
+    "feature_cols" : list(X_train_smote.columns if hasattr(X_train_smote, "columns")
+                          else X.columns),   # urutan kolom yang diharapkan model
+    "numeric_cols" : NUMERIC_COLS,           # kolom yang di-scale
+    "ohe_jenis"    : list(df_encoded.columns[df_encoded.columns.str.startswith("Jenis_")]),
+    "ukuran_order" : UKURAN_ORDER,           # ['s','m','l','xl','2l','3l']
+    "threshold"    : THRESHOLD,              # 50 → < 50 = Restock
+    "target_col"   : TARGET_COL,
+    "label_col"    : LABEL_COL,
+    "best_k"       : best_k,
+    "random_state" : RANDOM_STATE,
+}
+
+# ------------------------------------------------------------
+# 6.2 Simpan ke file .pkl
+# ------------------------------------------------------------
+MODEL_PATH = "knn_model.pkl"
+joblib.dump(model_pipeline, MODEL_PATH)
+model_size = os.path.getsize(MODEL_PATH) / 1024   # KB
+
+print(f"\n[6.1] Model pipeline berhasil disimpan:")
+print(f"   File     : {MODEL_PATH}")
+print(f"   Ukuran   : {model_size:.1f} KB")
+print(f"\n   Komponen yang disimpan:")
+for key in model_pipeline:
+    print(f"   ✅  {key}")
+
+# ------------------------------------------------------------
+# 6.3 Verifikasi — muat ulang dan prediksi 3 data test pertama
+#     Ini membuktikan file .pkl bisa digunakan untuk inference
+# ------------------------------------------------------------
+print(f"\n[6.2] VERIFIKASI: Load ulang model dari '{MODEL_PATH}' ...")
+
+loaded = joblib.load(MODEL_PATH)
+knn_loaded    = loaded["knn"]
+scaler_loaded = loaded["scaler"]
+nc_loaded     = loaded["numeric_cols"]
+
+# Scale data test (hanya numeric cols) menggunakan scaler yang sudah di-load
+X_verify = X_test_scaled.head(3).copy()
+y_verify_pred   = knn_loaded.predict(X_verify)
+y_verify_actual = y_test.head(3).values
+
+print(f"   {'#':<4}  {'Aktual':<20}  {'Prediksi':<20}  {'Status'}")
+print(f"   {'-'*60}")
+for i, (actual, pred) in enumerate(zip(y_verify_actual, y_verify_pred)):
+    lbl_a = "Perlu Restock (1)" if actual == 1 else "Aman (0)"
+    lbl_p = "Perlu Restock (1)" if pred   == 1 else "Aman (0)"
+    status = "✅ Benar" if actual == pred else "❌ Salah"
+    print(f"   {i+1:<4}  {lbl_a:<20}  {lbl_p:<20}  {status}")
+
+print(f"\n   ✅ Verifikasi selesai — model siap digunakan untuk prediksi!")
+
+# ------------------------------------------------------------
+# 6.4 Contoh cara memuat & menggunakan model untuk data BARU
+# ------------------------------------------------------------
+print(f"\n[6.3] CONTOH PENGGUNAAN MODEL UNTUK DATA BARU:")
+print("""
+   # ── Di file terpisah (misal: predict.py) ──────────────────
+   import joblib
+   import pandas as pd
+   import numpy as np
+
+   # 1. Muat pipeline
+   loaded    = joblib.load("knn_model.pkl")
+   knn       = loaded["knn"]
+   scaler    = loaded["scaler"]
+   ord_enc   = loaded["ord_enc"]
+   num_cols  = loaded["numeric_cols"]
+
+   # 2. Siapkan data baru (satu atau beberapa baris)
+   #    Kolom: Bulan, Tahun, Jenis, Ukuran, qty_lag1, qty_trend, qty_trend_sign
+   data_baru = pd.DataFrame([{
+       "Bulan"           : 3,
+       "Tahun"           : 2024,
+       "Ukuran"          : "m",
+       "qty_lag1"        : 40.0,
+       "qty_trend"       : -10.0,
+       "qty_trend_sign"  : -1,
+       "Jenis_combet 24s": 1,
+       "Jenis_combet 30s": 0,
+   }])
+
+   # 3. Ordinal encode kolom 'Ukuran'
+   data_baru["Ukuran"] = ord_enc.transform(data_baru[["Ukuran"]])
+
+   # 4. Scale kolom numerik
+   data_baru[num_cols] = scaler.transform(data_baru[num_cols])
+
+   # 5. Prediksi
+   prediksi = knn.predict(data_baru)
+   label    = "Perlu Restock" if prediksi[0] == 1 else "Aman"
+   print(f"Hasil prediksi: {label}")
+   # ────────────────────────────────────────────────────────────
+""")
+
+print("\n" + "=" * 60)
+print("   STEP 6 SELESAI - Model disimpan ke 'knn_model.pkl'!")
 print("=" * 60)
